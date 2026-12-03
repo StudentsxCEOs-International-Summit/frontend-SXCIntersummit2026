@@ -28,13 +28,15 @@ const sponsors: Sponsor[] = Object.entries(sponsorModules)
       .replace(/\.(png|jpg|jpeg|webp|svg)$/i, '')
     const match = file.match(/^(\d+)-(?:(xl|l)-)?(.+)$/i)
     const order = match ? Number(match[1]) : 999
-    const name = (match?.[3] ?? file)
+    const rawName = (match?.[3] ?? file).replace(/-dark-blue$/i, '')
+    const name = rawName
       .replaceAll('-', ' ')
       .replace(/\b\w/g, (character) => character.toUpperCase())
+    const displayName = name === 'Abeam' ? 'ABeam' : name
 
     const size: 'xl' | 'l' = match?.[2]?.toLowerCase() === 'xl' ? 'xl' : 'l'
 
-    return { src, order, name, size }
+    return { src, order, name: displayName, size }
   })
 
 sponsors.push({ src: Mayapada, order: 0, name: 'Mayapada', size: 'xxl' })

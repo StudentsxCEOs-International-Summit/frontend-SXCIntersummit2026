@@ -12,6 +12,7 @@ export interface TimelineItem {
 export const timeline: TimelineItem[] = [
   { title: 'Open Registration', date: '30th October - 19th December 2026', startDate: '2026-10-30', endDate: '2026-12-19' },
   { title: 'Preliminary Case Distribution', date: '18th November 2026', startDate: '2026-11-18', endDate: '2026-11-18' },
+  { title: 'Extended Registration', date: '20th December - 29th December 2026', startDate: '2026-12-20', endDate: '2026-12-29' },
   { title: 'Preliminary Submission', date: '31st December 2026', startDate: '2026-12-31', endDate: '2026-12-31' },
   { title: 'Preliminary Deliberation', date: '4th January - 10th January 2027', startDate: '2027-01-04', endDate: '2027-01-10' },
   { title: 'Semifinal Annoucement', date: '11th January 2027', startDate: '2027-01-11', endDate: '2027-01-11' },
@@ -135,10 +136,13 @@ export const supportContact = {
 }
 
 /**
- * IBCC 2026 Preliminary WhatsApp group (bit.ly/WAGroupIBCC_SxC2026). The full link is used so it opens
+ * IBCC 2026 Preliminary WhatsApp group 2 (bit.ly/WAG2IBCC_SxC2026); group 1 is full. The full link is used so it opens
  * straight in WhatsApp; the backend sends the same link and it wins when present.
  */
-export const ibccWhatsappGroupUrl = 'https://chat.whatsapp.com/Hh5beE54nRB9S08sE5TWsI'
+export const ibccWhatsappGroupUrl = 'https://chat.whatsapp.com/JpqEkX2llR12p2IdMlYudq'
+
+/** Google Form where team leaders submit their preliminary deck. */
+export const ibccPreliminaryFormUrl = 'https://bit.ly/PreliminaryPhaseSubmissionIBCC_SxC2026'
 
 /** IBCC x Mayapada Healthcare case brief, shared with teams after registration. */
 export const ibccMayapadaCaseUrl = 'https://bit.ly/Case1IBCCxMayapadaHealthcare_Sxc2026'

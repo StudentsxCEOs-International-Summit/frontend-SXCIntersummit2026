@@ -83,7 +83,7 @@ export default function UploadCard({
 
   return (
     <div
-      className={`rounded-2xl border bg-white p-4 shadow-sm ${
+      className={`flex flex-col rounded-3xl border bg-white p-5 shadow-[0_12px_32px_rgb(0_40_120/0.18)] sm:p-6 ${
         sent
           ? 'border-emerald-300'
           : file

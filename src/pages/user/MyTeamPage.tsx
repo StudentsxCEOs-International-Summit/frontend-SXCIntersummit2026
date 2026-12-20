@@ -1,18 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { CheckCircle2, Circle } from 'lucide-react'
+import { Check, Clock } from 'lucide-react'
 import { ContactTeamText } from '@/components/ContactTeamText'
-import { useOptionalAuth } from '@/context/AuthContext'
 import { usePageTitle } from '@/hooks/usePageTitle'
 import { ApiError } from '@/lib/api'
-import { ibccService, type MyTeam, type TeamMemberInfo, type UpdateMyTeamPayload } from '@/services/ibcc'
+import { ibccService, type MyTeam, type TeamMemberInfo } from '@/services/ibcc'
 import Footer from '@/components/landing/Footer'
 import UploadCard from '@/components/ibcc/UploadCard'
 import IBCCCaseCard from '@/components/ibcc/IBCCCaseCard'
+import ParticipantCard from '@/components/ibcc/ParticipantCard'
+import TeamProgress, { type ProgressStep } from '@/components/ibcc/TeamProgress'
+import PreliminaryFormCard from '@/components/ibcc/PreliminaryFormCard'
 import JoinWhatsappGroupCard from '@/components/ibcc/JoinWhatsappGroupCard'
-import EditParticipantModal, {
-  type EditableParticipantTarget,
-} from '@/components/ibcc/EditParticipantModal'
 import { SEMIFINAL_FEE_TEXT, statusLabel } from '@/data/fees'
 
 type Load =
@@ -33,92 +32,51 @@ const STAGE_LABEL: Record<MyTeam['competitionStage'], string> = {
   SEMIFINAL: 'Semifinal',
 }
 
-function PersonCard({
-  name,
-  email,
-  institution,
-  major,
-  yearOfStudy,
-  role,
-  onEdit,
-}: {
-  name: string
-  email: string
-  institution: string | null
-  major?: string | null
-  yearOfStudy?: string | null
-  role: 'Leader' | 'Member'
-  onEdit?: () => void
-}) {
-  return (
-    <li className="rounded-2xl border border-[#E1EAF5] bg-white p-4 shadow-sm">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="font-heading truncate text-base font-bold text-slate-900">{name}</p>
-          <p className="truncate text-sm text-slate-500">{email}</p>
-        </div>
-        <span
-          className={`shrink-0 rounded-full px-3 py-0.5 text-xs font-semibold ${
-            role === 'Leader' ? 'bg-[#FFF3D1] text-[#B87400]' : 'bg-[#E7F0FF] text-[#1748be]'
-          }`}
-        >
-          {role}
-        </span>
-      </div>
-      {(institution || major || yearOfStudy) && (
-        <p className="mt-2 text-sm text-slate-600">
-          {[institution, major, yearOfStudy].filter(Boolean).join(' · ')}
-        </p>
-      )}
-      {onEdit && (
-        <div className="mt-3 flex justify-end">
-          <button
-            type="button"
-            onClick={onEdit}
-            className="cursor-pointer rounded-full border border-[#C9DCF6] bg-[#F5F9FF] px-3.5 py-1 text-xs font-semibold text-[#1748be] transition hover:border-[#8AB6F2] hover:bg-[#E7F0FF]"
-          >
-            Edit Details
-          </button>
-        </div>
-      )}
-    </li>
-  )
-}
+/** Payment and the semifinal deck stay out of the list until the team has passed the preliminary. */
+function progressSteps(team: MyTeam, filesProcessing: boolean): ProgressStep[] {
+  const { submissions, payment, semifinal } = team
+  const steps: ProgressStep[] = [
+    filesProcessing
+      ? {
+          label: 'Registration files (processing)',
+          hint: 'We are saving your files',
+          state: 'waiting',
+        }
+      : submissions.requirementsCompleted
+        ? { label: 'Registration requirements', hint: 'Completed', state: 'done' }
+        : { label: 'Registration requirements', hint: 'Not completed', state: 'todo' },
+    submissions.preliminaryOutputSubmitted
+      ? {
+          label: 'Preliminary slide deck',
+          hint: submissions.preliminarySubmittedAt
+            ? `Submitted ${new Date(submissions.preliminarySubmittedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+            : 'Submitted',
+          state: 'done',
+        }
+      : { label: 'Preliminary slide deck', hint: 'Submit via Google Form', state: 'todo' },
+  ]
 
-function Step({ done, children }: { done: boolean; children: string }) {
-  return (
-    <li className="flex items-center gap-2 text-sm text-slate-700">
-      {done ? (
-        <CheckCircle2 className="h-5 w-5 text-emerald-500" aria-hidden="true" />
-      ) : (
-        <Circle className="h-5 w-5 text-slate-300" aria-hidden="true" />
-      )}
-      <span className={done ? '' : 'text-slate-500'}>{children}</span>
-    </li>
-  )
-}
+  if (!semifinalOpen(team)) {
+    if (team.preliminaryResult !== 'FAILED') {
+      steps.push({ label: 'Semifinal', hint: 'Opens if your team passes', state: 'locked' })
+    }
+    return steps
+  }
 
-const toEditableTarget = (
-  kind: EditableParticipantTarget['kind'],
-  person: {
-    id: number
-    name: string
-    email: string
-    whatsapp?: string | null
-    institution: string | null
-    major?: string | null
-    yearOfStudy?: string | null
-  },
-): EditableParticipantTarget => ({
-  kind,
-  userId: person.id,
-  name: person.name,
-  email: person.email,
-  whatsapp: person.whatsapp ?? null,
-  institution: person.institution,
-  major: person.major ?? null,
-  yearOfStudy: person.yearOfStudy ?? null,
-})
+  const paymentStep: Record<MyTeam['payment']['status'], Omit<ProgressStep, 'label'>> = {
+    PAID: { hint: 'Verified', state: 'done' },
+    PENDING_VERIFICATION: { hint: 'Awaiting verification', state: 'waiting' },
+    REJECTED: { hint: 'Rejected, please upload again', state: 'problem' },
+    NOT_SUBMITTED: { hint: SEMIFINAL_FEE_TEXT, state: 'todo' },
+  }
+  steps.push(
+    { label: 'Semifinal payment', ...paymentStep[payment.status] },
+    semifinal?.submitted
+      ? { label: 'Semifinal slide deck', hint: 'Submitted', state: 'done' }
+      : { label: 'Semifinal slide deck', hint: 'Upload below', state: 'todo' },
+  )
+  return steps
+}
 
 const PROCESSING_POLL_MS = 6000
 const DECK_EXTENSIONS = ['pdf', 'ppt', 'pptx']
@@ -128,21 +86,38 @@ function InfoCard({
   title,
   children,
   fileName,
+  pending = false,
 }: {
   title: string
   children: string
   fileName?: string
+  /** Received but still waiting for the committee, so it gets a clock instead of a check. */
+  pending?: boolean
 }) {
+  const Icon = pending ? Clock : Check
   return (
-    <div className="rounded-2xl border border-[#E1EAF5] bg-white p-4 shadow-sm">
-      <h3 className="font-heading text-base font-bold text-slate-900">{title}</h3>
-      <p className="mt-1 text-sm text-slate-500">{children}</p>
-      {fileName && (
-        <p className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
-          <span className="min-w-0 break-all font-medium">{fileName}</span>
+    <div className="flex items-center gap-4 rounded-3xl bg-white p-5 shadow-[0_12px_32px_rgb(0_40_120/0.18)] sm:p-6">
+      <span
+        aria-hidden="true"
+        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${
+          pending ? 'bg-[#FFF3D1] text-[#8A5700]' : 'bg-emerald-500 text-white'
+        }`}
+      >
+        <Icon className="h-6 w-6" strokeWidth={pending ? 2 : 3} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h3 className="font-heading text-base font-bold text-slate-900">{title}</h3>
+        <p
+          className={`mt-0.5 text-sm font-medium ${pending ? 'text-[#8A5700]' : 'text-emerald-700'}`}
+        >
+          {children}
         </p>
-      )}
+        {fileName && (
+          <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm font-medium break-all text-slate-700">
+            {fileName}
+          </p>
+        )}
+      </div>
     </div>
   )
 }
@@ -151,7 +126,7 @@ function InfoCard({
  * The upload endpoints (POST /ibcc/submission/*) only check that the caller leads a team, so the
  * page decides which uploads make sense from the data GET /ibcc/my-team returns.
  */
-type SubmissionType = 'payment' | 'preliminary' | 'semifinal'
+type SubmissionType = 'payment' | 'semifinal'
 type RecentUploads = Partial<Record<SubmissionType, string>>
 
 function SubmissionCards({
@@ -191,11 +166,7 @@ function SubmissionCards({
     )
   } else if (eligible && paymentStatus === 'PENDING_VERIFICATION') {
     cards.push(
-      <InfoCard
-        key="payment"
-        title="Semifinal payment"
-        fileName={recentUploads.payment}
-      >
+      <InfoCard key="payment" title="Semifinal payment" pending fileName={recentUploads.payment}>
         {team.payment.isProcessing
           ? 'Received. Your proof is being processed, then the committee will verify it.'
           : 'Received. The committee is verifying your payment.'}
@@ -204,27 +175,10 @@ function SubmissionCards({
   }
 
   if (!team.submissions.preliminaryOutputSubmitted) {
-    cards.push(
-      <UploadCard
-        key="preliminary"
-        title="Preliminary slide deck"
-        description="Upload your preliminary round deck as a PDF or PowerPoint file."
-        extensions={DECK_EXTENSIONS}
-        maxMB={20}
-        buttonLabel="Send slide deck"
-        onUpload={async (file) => {
-          await ibccService.submitPreliminary(file, team.id)
-          onUploaded('preliminary', file.name)
-        }}
-      />,
-    )
+    cards.push(<PreliminaryFormCard key="preliminary" teamCode={team.code} />)
   } else if (!eligible) {
     cards.push(
-      <InfoCard
-        key="preliminary"
-        title="Preliminary slide deck"
-        fileName={recentUploads.preliminary}
-      >
+      <InfoCard key="preliminary" title="Preliminary slide deck">
         Uploaded successfully.
       </InfoCard>,
     )
@@ -247,11 +201,7 @@ function SubmissionCards({
     )
   } else if (eligible && team.semifinal?.submitted) {
     cards.push(
-      <InfoCard
-        key="semifinal"
-        title="Semifinal slide deck"
-        fileName={recentUploads.semifinal}
-      >
+      <InfoCard key="semifinal" title="Semifinal slide deck" fileName={recentUploads.semifinal}>
         Uploaded successfully.
       </InfoCard>,
     )
@@ -265,14 +215,12 @@ function SubmissionCards({
     )
   }
 
-  return <div className="grid gap-4 md:grid-cols-2">{cards}</div>
+  return <>{cards}</>
 }
 
 export default function MyTeamPage() {
   usePageTitle('My Team')
-  const auth = useOptionalAuth()
   const [state, setState] = useState<Load>({ kind: 'loading' })
-  const [editingTarget, setEditingTarget] = useState<EditableParticipantTarget | null>(null)
   const [recentUploads, setRecentUploads] = useState<RecentUploads>({})
   const handleUploaded = (type: SubmissionType, fileName: string) => {
     setRecentUploads((current) => ({ ...current, [type]: fileName }))
@@ -281,15 +229,6 @@ export default function MyTeamPage() {
   // Bumped after an upload so the page re-reads GET /ibcc/my-team without flashing a spinner.
   const [reloadKey, setReloadKey] = useState(0)
   const reload = () => setReloadKey((key) => key + 1)
-
-  const handleSaveParticipant = async (payload: UpdateMyTeamPayload) => {
-    const updatedTeam = await ibccService.updateMyTeam(payload)
-    setState({ kind: 'ready', team: updatedTeam })
-    if (editingTarget?.kind === 'leader' && auth?.user && auth.user.name !== updatedTeam.leader.name) {
-      auth.setUser({ ...auth.user, name: updatedTeam.leader.name })
-    }
-    setEditingTarget(null)
-  }
 
   const filesProcessing = state.kind === 'ready' && Boolean(state.team.submissions.filesProcessing)
 
@@ -323,7 +262,7 @@ export default function MyTeamPage() {
 
   return (
     <div className="bg-landing relative overflow-hidden">
-      <section className="mx-auto w-full max-w-[1000px] px-4 pt-32 pb-20 sm:px-6 sm:pt-40">
+      <section className="mx-auto w-full max-w-[1100px] px-4 pt-32 pb-20 sm:px-6 sm:pt-40">
         {state.kind === 'loading' && (
           <div className="flex justify-center py-24" role="status">
             <span className="h-10 w-10 animate-spin rounded-full border-4 border-white/30 border-t-white" />
@@ -332,7 +271,10 @@ export default function MyTeamPage() {
         )}
 
         {state.kind === 'error' && (
-          <div role="alert" className="rounded-2xl border border-red-200 bg-white p-6 text-center text-red-600">
+          <div
+            role="alert"
+            className="rounded-2xl border border-red-200 bg-white p-6 text-center text-red-600"
+          >
             <ContactTeamText text={state.message} />
           </div>
         )}
@@ -354,171 +296,141 @@ export default function MyTeamPage() {
 
         {state.kind === 'ready' && (
           <>
-            <header className="text-center">
-              <p className="font-heading text-sm font-semibold tracking-wide text-white/90">
+            <header>
+              <p className="font-heading text-sm font-semibold text-white">
                 IBCC 2026 · {STAGE_LABEL[state.team.competitionStage]}
               </p>
               <h1
-                className="font-heading mt-1 text-4xl font-extrabold text-white italic md:text-5xl"
+                className="font-heading mt-1 text-4xl font-extrabold break-words text-white italic md:text-5xl"
                 style={{ textShadow: '0 3px 0 #003F9E, 0 0 22px rgba(2, 98, 244, 0.7)' }}
               >
                 {state.team.name}
               </h1>
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <div className="mt-4 flex flex-wrap items-center gap-2">
                 <span className="rounded-full bg-white px-4 py-1 text-sm font-bold text-[#0b4fd1]">
                   Team code: {state.team.code}
                 </span>
-                <span className="rounded-full bg-[#FFF3D1] px-4 py-1 text-sm font-semibold text-[#B87400]">
+                <span className="rounded-full bg-[#FFF3D1] px-4 py-1 text-sm font-semibold text-[#8A5700]">
                   {statusLabel(state.team.status)}
                 </span>
               </div>
             </header>
 
+            <TeamProgress steps={progressSteps(state.team, filesProcessing)} />
+
+            {/* Right above the submissions: teams missed the group link when it sat further down. */}
+            {state.team.competitionStage !== 'SEMIFINAL' &&
+              state.team.preliminaryResult !== 'FAILED' && (
+                <JoinWhatsappGroupCard link={state.team.waGroupLink} className="mt-4" />
+              )}
+
             {filesProcessing && (
               <p
                 role="status"
-                className="mx-auto mt-6 flex max-w-2xl items-center justify-center gap-3 rounded-2xl bg-white px-5 py-4 text-center text-sm font-medium text-[#0b4fd1]"
+                className="mt-6 flex items-center justify-center gap-3 rounded-2xl bg-white px-5 py-4 text-center text-sm font-medium text-[#0b4fd1]"
               >
                 <span
                   aria-hidden="true"
                   className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-[#0b4fd1]/30 border-t-[#0b4fd1]"
                 />
-                Your files were received and are being processed. This page updates by itself, and your
-                submission time is already recorded.
+                Your files were received and are being processed. This page updates by itself, and
+                your submission time is already recorded.
               </p>
             )}
-
-            {state.team.competitionStage !== 'SEMIFINAL' && state.team.preliminaryResult !== 'FAILED' && (
-              <JoinWhatsappGroupCard link={state.team.waGroupLink} className="mx-auto mt-6 max-w-2xl" />
-            )}
-
-            <IBCCCaseCard className="mx-auto mt-5 max-w-2xl" />
 
             {state.team.preliminaryResult === 'PASSED' && (
-              <p className="mx-auto mt-6 max-w-2xl rounded-2xl bg-emerald-50 px-5 py-4 text-center text-sm font-medium text-emerald-700">
-                Congratulations, your team passed the preliminary round! Next, pay the semifinal fee of{' '}
-                {SEMIFINAL_FEE_TEXT} and upload your semifinal deck below.
-              </p>
+              <div className="mt-6 flex items-center gap-4 rounded-3xl bg-emerald-50 p-5 sm:px-7">
+                <span aria-hidden="true" className="text-4xl sm:text-5xl">
+                  🎉
+                </span>
+                <div>
+                  <p className="font-heading text-lg font-extrabold text-emerald-800">
+                    Congratulations, your team passed the preliminary round!
+                  </p>
+                  <p className="mt-0.5 text-sm leading-6 text-emerald-900/80">
+                    Next, pay the semifinal fee of {SEMIFINAL_FEE_TEXT} and upload your semifinal
+                    deck below.
+                  </p>
+                </div>
+              </div>
             )}
             {state.team.preliminaryResult === 'FAILED' && (
-              <p className="mx-auto mt-6 max-w-2xl rounded-2xl bg-white px-5 py-4 text-center text-sm font-medium text-slate-700">
-                Thank you for taking part in the preliminary round. Sadly, your team did not advance to the
-                semifinal this time.
+              <p className="mt-6 rounded-2xl bg-white px-5 py-4 text-center text-sm font-medium text-slate-700">
+                Thank you for taking part in the preliminary round. Sadly, your team did not advance
+                to the semifinal this time.
               </p>
             )}
 
-            {state.team.selectionResult.isAnnounced && state.team.selectionResult.announcementMessage && (
-              <p
-                className={`mx-auto mt-6 max-w-2xl rounded-2xl px-5 py-4 text-center text-sm font-medium ${
-                  state.team.selectionResult.isQualified
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : 'bg-white text-slate-700'
-                }`}
-              >
-                {state.team.selectionResult.announcementMessage}
-              </p>
-            )}
-
-            <div className="mt-10 grid gap-6 md:grid-cols-[1.6fr_1fr]">
-              <div>
-                <h2 className="font-heading mb-3 text-lg font-extrabold text-white">Participants</h2>
-                <ul className="grid gap-3">
-                  <PersonCard
-                    name={state.team.leader.name}
-                    email={state.team.leader.email}
-                    institution={state.team.leader.institution}
-                    major={state.team.leader.major}
-                    yearOfStudy={state.team.leader.yearOfStudy}
-                    role="Leader"
-                    onEdit={
-                      state.team.isLeader
-                        ? () => setEditingTarget(toEditableTarget('leader', state.team.leader))
-                        : undefined
-                    }
-                  />
-                  {state.team.members.map((m: TeamMemberInfo) => (
-                    <PersonCard
-                      key={m.id}
-                      name={m.name}
-                      email={m.email}
-                      institution={m.institution}
-                      major={m.major}
-                      yearOfStudy={m.yearOfStudy}
-                      role="Member"
-                      onEdit={
-                        state.team.isLeader
-                          ? () => setEditingTarget(toEditableTarget('member', m))
-                          : undefined
-                      }
-                    />
-                  ))}
-                </ul>
-              </div>
-
-              <aside>
-                <h2 className="font-heading mb-3 text-lg font-extrabold text-white">Progress</h2>
-                <div className="rounded-2xl border border-[#E1EAF5] bg-white p-4 shadow-sm">
-                  <ul className="grid gap-3">
-                    <Step done={state.team.submissions.requirementsCompleted && !filesProcessing}>
-                      {filesProcessing ? 'Registration files (processing)' : 'Registration requirements'}
-                    </Step>
-                    <Step done={state.team.submissions.preliminaryOutputSubmitted}>
-                      Preliminary slide deck
-                    </Step>
-                    {semifinalOpen(state.team) && (
-                      <>
-                        <Step done={state.team.payment.status === 'PAID'}>
-                          {state.team.payment.status === 'PAID'
-                            ? 'Semifinal payment verified'
-                            : state.team.payment.status === 'PENDING_VERIFICATION'
-                              ? 'Semifinal payment submitted (awaiting verification)'
-                              : state.team.payment.status === 'REJECTED'
-                                ? 'Semifinal payment rejected'
-                                : `Semifinal payment (${SEMIFINAL_FEE_TEXT})`}
-                        </Step>
-                        <Step done={Boolean(state.team.semifinal?.submitted)}>Semifinal slide deck</Step>
-                      </>
-                    )}
-                  </ul>
-                  {state.team.submissions.preliminarySubmittedAt && (
-                    <p className="mt-3 border-t border-[#E8EEF6] pt-3 text-xs text-slate-500">
-                      Submitted{' '}
-                      {new Date(state.team.submissions.preliminarySubmittedAt).toLocaleString()}
-                    </p>
-                  )}
-                </div>
-              </aside>
-            </div>
-
-            <section className="mt-10" aria-labelledby="submissions-heading">
-              <h2 id="submissions-heading" className="font-heading mb-3 text-lg font-extrabold text-white">
-                Submissions
-              </h2>
-              {!state.team.isLeader ? (
-                <p className="rounded-2xl bg-white/95 px-5 py-4 text-sm text-slate-600">
-                  Only the team leader can upload files for the team.
+            {state.team.selectionResult.isAnnounced &&
+              state.team.selectionResult.announcementMessage && (
+                <p
+                  className={`mt-6 rounded-2xl px-5 py-4 text-center text-sm font-medium ${
+                    state.team.selectionResult.isQualified
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-white text-slate-700'
+                  }`}
+                >
+                  {state.team.selectionResult.announcementMessage}
                 </p>
-              ) : (
-                // Payment is not mentioned before the semifinal: teams only hear about it once they pass.
-                <SubmissionCards
-                  team={state.team}
-                  recentUploads={recentUploads}
-                  onUploaded={handleUploaded}
-                />
               )}
+
+            {/* With an odd number of cards the case brief takes the full first row, so the grid never leaves a hole. */}
+            <section className="mt-8" aria-labelledby="submissions-heading">
+              <h2
+                id="submissions-heading"
+                className="font-heading mb-3 text-lg font-extrabold text-white"
+              >
+                Case &amp; Submissions
+              </h2>
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:[&>*:first-child:nth-last-child(odd)]:col-span-2">
+                <IBCCCaseCard />
+                {!state.team.isLeader ? (
+                  <p className="flex items-center rounded-3xl bg-white p-5 shadow-[0_12px_32px_rgb(0_40_120/0.18)] sm:p-6 text-sm text-slate-600">
+                    Only the team leader can upload files for the team.
+                  </p>
+                ) : (
+                  // Payment is not mentioned before the semifinal: teams only hear about it once they pass.
+                  <SubmissionCards
+                    team={state.team}
+                    recentUploads={recentUploads}
+                    onUploaded={handleUploaded}
+                  />
+                )}
+              </div>
+            </section>
+
+            <section className="mt-8" aria-labelledby="participants-heading">
+              <h2
+                id="participants-heading"
+                className="font-heading mb-3 text-lg font-extrabold text-white"
+              >
+                Participants
+              </h2>
+              <ul className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+                <ParticipantCard
+                  name={state.team.leader.name}
+                  email={state.team.leader.email}
+                  institution={state.team.leader.institution}
+                  major={state.team.leader.major}
+                  yearOfStudy={state.team.leader.yearOfStudy}
+                  role="Leader"
+                />
+                {state.team.members.map((m: TeamMemberInfo) => (
+                  <ParticipantCard
+                    key={m.id}
+                    name={m.name}
+                    email={m.email}
+                    institution={m.institution}
+                    major={m.major}
+                    yearOfStudy={m.yearOfStudy}
+                    role="Member"
+                  />
+                ))}
+              </ul>
             </section>
           </>
         )}
       </section>
-      {state.kind === 'ready' && editingTarget && (
-        <EditParticipantModal
-          key={`${editingTarget.kind}-${editingTarget.userId}`}
-          teamName={state.team.name}
-          target={editingTarget}
-          onClose={() => setEditingTarget(null)}
-          onSave={handleSaveParticipant}
-        />
-      )}
       <Footer />
     </div>
   )

@@ -45,21 +45,33 @@ describe('My Team submissions', () => {
   it('offers only the preliminary deck during the free preliminary round', async () => {
     renderWith(team())
 
-    expect(await screen.findByRole('heading', { name: 'Preliminary slide deck' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'Preliminary slide deck' }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Semifinal payment' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Semifinal slide deck' })).not.toBeInTheDocument()
     // Payment is not mentioned at all before the team reaches the semifinal.
     expect(screen.queryByText(/payment|Rp 180/i)).not.toBeInTheDocument()
   })
 
+  it('sends the leader to the Google Form for the preliminary deck', async () => {
+    const { container } = renderWith(team())
+
+    expect(await screen.findByRole('link', { name: 'Submit via Google Form' })).toHaveAttribute(
+      'href',
+      'https://bit.ly/PreliminaryPhaseSubmissionIBCC_SxC2026',
+    )
+    expect(container.querySelector('input[type=file]')).toBeNull()
+  })
+
   it('keeps the uploaded file name visible after the team status refreshes', async () => {
     let teamRequestCount = 0
-    const myTeam = team()
+    const myTeam = team({ semifinal: { eligible: true, submitted: false, submittedAt: null } })
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
         const path = String(url).replace(/^https?:\/\/[^/]+\/api/, '')
-        if (path === '/ibcc/submission/preliminary') return reply(201, 'ok', {})
+        if (path === '/ibcc/submission/semifinal') return reply(201, 'ok', {})
         if (path === '/ibcc/my-team') {
           teamRequestCount += 1
           return reply(
@@ -69,7 +81,7 @@ describe('My Team submissions', () => {
               ? myTeam
               : {
                   ...myTeam,
-                  submissions: { ...myTeam.submissions, preliminaryOutputSubmitted: true },
+                  semifinal: { eligible: true, submitted: true, submittedAt: null },
                 },
           )
         }
@@ -82,11 +94,11 @@ describe('My Team submissions', () => {
       </MemoryRouter>,
     )
 
-    await screen.findByRole('heading', { name: 'Preliminary slide deck' })
-    fireEvent.change(container.querySelector('input[type=file]') as HTMLInputElement, {
+    await screen.findByRole('heading', { name: 'Semifinal slide deck' })
+    fireEvent.change(container.querySelector('input[accept*=".pdf"]') as HTMLInputElement, {
       target: { files: [new File(['deck'], 'team-final.pdf', { type: 'application/pdf' })] },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Send slide deck' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Send semifinal deck' }))
 
     expect(await screen.findByText('team-final.pdf')).toBeInTheDocument()
   })
@@ -94,8 +106,8 @@ describe('My Team submissions', () => {
   it('asks the team to join the preliminary WhatsApp group', async () => {
     renderWith(team())
 
-    const join = await screen.findByRole('link', { name: /Join WhatsApp Group/i })
-    expect(join).toHaveAttribute('href', expect.stringContaining('chat.whatsapp.com'))
+    const join = await screen.findByRole('link', { name: 'Join WhatsApp Group 2' })
+    expect(join).toHaveAttribute('href', 'https://chat.whatsapp.com/JpqEkX2llR12p2IdMlYudq')
     expect(screen.getByText(/whole team has joined the WhatsApp group/i)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Open Case Brief/i })).toHaveAttribute(
       'href',
@@ -136,7 +148,9 @@ describe('My Team submissions', () => {
     expect(await screen.findByRole('heading', { name: 'Semifinal payment' })).toBeInTheDocument()
     expect(screen.getAllByText(/Rp 180.000/).length).toBeGreaterThan(0)
     expect(screen.getByRole('heading', { name: 'Semifinal slide deck' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Preliminary slide deck' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Preliminary slide deck' }),
+    ).not.toBeInTheDocument()
   })
 
   it('opens the semifinal upload for a qualified team and hides finished ones', async () => {
@@ -156,7 +170,9 @@ describe('My Team submissions', () => {
 
     expect(await screen.findByRole('heading', { name: 'Semifinal slide deck' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Semifinal payment' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Preliminary slide deck' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Preliminary slide deck' }),
+    ).not.toBeInTheDocument()
   })
 
   it('shows a processing notice while files are still being copied to Drive', async () => {
@@ -176,6 +192,13 @@ describe('My Team submissions', () => {
 
     expect(await screen.findByText(/received and are being processed/)).toBeInTheDocument()
     expect(screen.getByText('Registration files (processing)')).toBeInTheDocument()
+  })
+
+  it('does not let the leader edit the registered details', async () => {
+    renderWith(team())
+
+    await screen.findByRole('heading', { name: 'Participants' })
+    expect(screen.queryByRole('button', { name: /edit/i })).not.toBeInTheDocument()
   })
 
   it('tells members that only the leader can upload', async () => {

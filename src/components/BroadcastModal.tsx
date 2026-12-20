@@ -10,9 +10,10 @@ import { useAuth } from '@/context/AuthContext'
  */
 // TODO: replace the placeholder copy with the final announcement text.
 export const broadcast = {
-  id: 'ibcc-2026-launch',
+  id: 'ibcc-2026-extended-registration',
   label: 'Information',
   title: 'Join IBCC 2026!',
+  highlight: 'Registration extended until 29 December 2026!',
   message:
     'Gather your team and get ready to take on real-world business cases at the International Business Case Competition 2026.',
   primaryLabel: 'Register Now',
@@ -145,6 +146,9 @@ function BroadcastModal() {
             >
               {broadcast.title}
             </h2>
+            <p className="font-body mx-auto mt-4 w-fit rounded-full border border-[#f4a300] bg-[#fff6e0] px-4 py-1.5 text-sm font-bold text-[#7a4b00]">
+              {broadcast.highlight}
+            </p>
             <p className="font-body mx-auto mt-4 max-w-sm text-sm leading-relaxed text-[#3f4a63]">
               {broadcast.message}
             </p>

@@ -13,7 +13,7 @@ export const broadcast = {
   id: 'ibcc-2026-extended-registration',
   label: 'Information',
   title: 'Join IBCC 2026!',
-  highlight: 'Registration extended until 29 December 2026!',
+  highlight: 'Registration extended until 27 December 2026!',
   message:
     'Gather your team and get ready to take on real-world business cases at the International Business Case Competition 2026.',
   primaryLabel: 'Register Now',
